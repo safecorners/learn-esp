@@ -22,20 +22,49 @@ const pinBadgeLayer = document.getElementById("pin-badge-layer");
 const PAPER_COLOR = 0xf8f6f1;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PAPER_COLOR);
-scene.fog = new THREE.Fog(PAPER_COLOR, 42, 86);
+scene.fog = new THREE.Fog(PAPER_COLOR, 82, 155);
+
+const isMobileViewport = () => window.innerWidth <= 860;
 
 // 낮은 FOV로 정밀 테크니컬 일러스트레이션 비율 구현
 const camera = new THREE.PerspectiveCamera(
   28,
   window.innerWidth / window.innerHeight,
   0.1,
-  160
+  180
 );
-const defaultCamPos = new THREE.Vector3(16.2, 16.4, 22.4);
-const defaultTarget = new THREE.Vector3(1.5, 0.5, 0.2); // 우측 패널 여백 감안한 중앙 정렬
-const topViewCamPos = new THREE.Vector3(1.4, 29.8, 1.8);
-const topViewTarget = new THREE.Vector3(1.4, 0.2, -0.5);
-camera.position.copy(defaultCamPos);
+
+function getDefaultCameraPose() {
+  if (!isMobileViewport()) {
+    return {
+      pos: new THREE.Vector3(16.2, 16.4, 22.4),
+      target: new THREE.Vector3(1.5, 0.5, 0.2), // 데스크톱 우측 패널 여백 감안
+    };
+  }
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const portraitScale = THREE.MathUtils.clamp(1.1 / Math.max(0.4, aspect), 1.15, 2.35);
+  const target = new THREE.Vector3(0.05, 0.35, -0.2);
+  const offset = new THREE.Vector3(14.0, 16.5, 20.0).multiplyScalar(portraitScale);
+  return { pos: target.clone().add(offset), target };
+}
+
+function getTopViewPose() {
+  if (!isMobileViewport()) {
+    return {
+      pos: new THREE.Vector3(1.4, 29.8, 1.8),
+      target: new THREE.Vector3(1.4, 0.2, -0.5),
+    };
+  }
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const portraitScale = THREE.MathUtils.clamp(1.16 / Math.max(0.4, aspect), 1.15, 2.45);
+  return {
+    pos: new THREE.Vector3(0.1, 26.0 * portraitScale, 1.4),
+    target: new THREE.Vector3(0.1, 0.2, -0.4),
+  };
+}
+
+const initPose = getDefaultCameraPose();
+camera.position.copy(initPose.pos);
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -54,8 +83,8 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.maxPolarAngle = Math.PI / 2 - 0.05;
 controls.minDistance = 3.2;
-controls.maxDistance = 48;
-controls.target.copy(defaultTarget);
+controls.maxDistance = 82;
+controls.target.copy(initPose.target);
 
 // 밝고 균일한 테크니컬 스튜디오 조명
 const hemiLight = new THREE.HemisphereLight(0xffffff, 0xeae4d8, 1.35);
@@ -328,7 +357,7 @@ scene.add(wiresGroup);
 // 3. 2D 프로젝션 콜아웃 카드, 와이어 텔레메트리 & 조립 핀 라벨
 // =========================================================
 const displayOpts = {
-  callouts: true,
+  callouts: !isMobileViewport(),
   telemetry: true,
   pinBadges: true,
   exploded: false,
@@ -586,7 +615,13 @@ function projectToScreen(worldPos) {
 }
 
 function updateOverlays() {
-  const maxRightX = window.innerWidth - 392; // 우측 패널과 겹치지 않게 숨김
+  const mobile = isMobileViewport();
+  const minX = mobile ? 10 : 68;
+  const maxRightX = mobile ? window.innerWidth - 10 : window.innerWidth - 392; // 데스크톱 우측 패널 여백
+  const minY = mobile ? 58 : 64;
+  const maxBottomY = mobile
+    ? (mobilePanelOpen ? Math.round(window.innerHeight * 0.4) : window.innerHeight - 116)
+    : window.innerHeight - 64;
   const svgParts = [];
 
   calloutNodes.forEach(({ spec, el }) => {
@@ -595,12 +630,13 @@ function updateOverlays() {
       return;
     }
     const anchor = projectToScreen(spec.getAnchor());
-    if (!anchor || anchor.x < 64 || anchor.x > maxRightX || anchor.y < 60 || anchor.y > window.innerHeight - 60) {
+    if (!anchor || anchor.x < minX || anchor.x > maxRightX || anchor.y < minY || anchor.y > maxBottomY) {
       el.style.display = "none";
       return;
     }
-    const cardX = Math.max(150, Math.min(maxRightX - 95, anchor.x + spec.offsetX));
-    const cardY = Math.max(92, Math.min(window.innerHeight - 86, anchor.y + spec.offsetY));
+    const padX = mobile ? 76 : 150;
+    const cardX = Math.max(padX, Math.min(maxRightX - (mobile ? 76 : 95), anchor.x + spec.offsetX * (mobile ? 0.55 : 1)));
+    const cardY = Math.max(minY + 28, Math.min(maxBottomY - 12, anchor.y + spec.offsetY * (mobile ? 0.65 : 1)));
     el.style.display = "flex";
     el.style.left = `${cardX}px`;
     el.style.top = `${cardY}px`;
@@ -614,18 +650,19 @@ function updateOverlays() {
   });
 
   // 조립용 핀 라벨 배지 프로젝션 (미세 지시선 포함)
+  const badgeScale = mobile ? 0.65 : 1;
   pinBadgeNodes.forEach(({ spec, el }) => {
     if (!displayOpts.pinBadges) {
       el.style.display = "none";
       return;
     }
     const anchor = projectToScreen(spec.getPos());
-    if (!anchor || anchor.x < 68 || anchor.x > maxRightX || anchor.y < 64 || anchor.y > window.innerHeight - 64) {
+    if (!anchor || anchor.x < minX || anchor.x > maxRightX || anchor.y < minY || anchor.y > maxBottomY) {
       el.style.display = "none";
       return;
     }
-    const bx = Math.max(108, Math.min(maxRightX - 58, anchor.x + (spec.dx || 0)));
-    const by = Math.max(84, Math.min(window.innerHeight - 68, anchor.y + (spec.dy || -24)));
+    const bx = Math.max(mobile ? 46 : 108, Math.min(maxRightX - (mobile ? 46 : 58), anchor.x + (spec.dx || 0) * badgeScale));
+    const by = Math.max(minY + 18, Math.min(maxBottomY - 4, anchor.y + (spec.dy || -24) * badgeScale));
     el.style.display = "inline-flex";
     el.style.left = `${bx}px`;
     el.style.top = `${by}px`;
@@ -645,7 +682,7 @@ function updateOverlays() {
       return;
     }
     const pt = projectToScreen(spec.getPos());
-    if (!pt || pt.x < 68 || pt.x > maxRightX || pt.y < 64 || pt.y > window.innerHeight - 64) {
+    if (!pt || pt.x < minX || pt.x > maxRightX || pt.y < minY || pt.y > maxBottomY) {
       el.style.display = "none";
       return;
     }
@@ -1082,16 +1119,24 @@ async function initTransport() {
 initTransport();
 
 // =========================================================
-// 6. 레일 드로어, 탭, 컨트롤, 독 이벤트
+// 6. 레일 드로어, 모바일 바텀시트, 탭, 컨트롤, 독 이벤트
 // =========================================================
 const railButtons = document.querySelectorAll(".rail-btn");
+const rightColumnEl = document.getElementById("right-column");
+const btnCloseSheet = document.getElementById("btn-close-sheet");
 const drawers = {
   parts: document.getElementById("drawer-parts"),
   ble: document.getElementById("drawer-ble"),
   settings: document.getElementById("drawer-settings"),
 };
 
+let mobilePanelOpen = false;
+
 function openDrawer(name) {
+  mobilePanelOpen = name === "panel";
+  if (rightColumnEl) {
+    rightColumnEl.classList.toggle("mobile-open", mobilePanelOpen);
+  }
   Object.entries(drawers).forEach(([k, el]) => {
     el.classList.toggle("hidden", k !== name);
   });
@@ -1099,6 +1144,11 @@ function openDrawer(name) {
     const target = b.dataset.drawer;
     b.classList.toggle("active", name ? target === name : target === "none");
   });
+  document.body.classList.toggle("mobile-overlay-open", Boolean(name));
+}
+
+if (btnCloseSheet) {
+  btnCloseSheet.addEventListener("click", () => openDrawer(null));
 }
 
 railButtons.forEach((btn) => {
@@ -1106,6 +1156,10 @@ railButtons.forEach((btn) => {
     const target = btn.dataset.drawer;
     if (target === "none") {
       openDrawer(null);
+      return;
+    }
+    if (target === "panel") {
+      openDrawer(mobilePanelOpen ? null : "panel");
       return;
     }
     const isOpen = !drawers[target].classList.contains("hidden");
@@ -1204,8 +1258,9 @@ function resetCamera() {
   lockedWireKey = null;
   hoveredWireKey = null;
   applyWireHighlightState();
-  camera.position.copy(defaultCamPos);
-  controls.target.copy(defaultTarget);
+  const pose = getDefaultCameraPose();
+  camera.position.copy(pose.pos);
+  controls.target.copy(pose.target);
   smoothVelocity.set(0, 0, 0);
   controls.update();
   syncDisplayToggles();
@@ -1216,11 +1271,13 @@ function toggleTopAssemblyView() {
   smoothVelocity.set(0, 0, 0);
   if (topViewActive) {
     displayOpts.pinBadges = true;
-    camera.position.copy(topViewCamPos);
-    controls.target.copy(topViewTarget);
+    const pose = getTopViewPose();
+    camera.position.copy(pose.pos);
+    controls.target.copy(pose.target);
   } else {
-    camera.position.copy(defaultCamPos);
-    controls.target.copy(defaultTarget);
+    const pose = getDefaultCameraPose();
+    camera.position.copy(pose.pos);
+    controls.target.copy(pose.target);
   }
   controls.update();
   syncDisplayToggles();
@@ -1234,8 +1291,14 @@ function focusWire(wireKey) {
   applyWireHighlightState();
   syncDisplayToggles();
   const mid = w.curve.getPointAt(0.32);
-  controls.target.copy(mid);
-  camera.position.copy(mid).add(new THREE.Vector3(2.8, 7.6, 5.2));
+  // 모바일 바텀시트가 열려 있으면 상단 가시 영역 중앙에 핀이 보이도록 타겟을 살짝 아래로 보정
+  const target = mid.clone();
+  if (isMobileViewport() && mobilePanelOpen) {
+    target.z += 1.4;
+  }
+  controls.target.copy(target);
+  const camOffset = isMobileViewport() ? new THREE.Vector3(3.6, 10.2, 6.8) : new THREE.Vector3(2.8, 7.6, 5.2);
+  camera.position.copy(target).add(camOffset);
   controls.update();
 }
 
@@ -1288,7 +1351,12 @@ function focusComponent(id) {
 }
 
 document.querySelectorAll(".part-item").forEach((btn) => {
-  btn.addEventListener("click", () => focusComponent(btn.dataset.focus));
+  btn.addEventListener("click", () => {
+    focusComponent(btn.dataset.focus);
+    if (isMobileViewport()) {
+      openDrawer(null);
+    }
+  });
 });
 
 function orbitStep(angleRad) {
@@ -1725,10 +1793,24 @@ function animate() {
   updateOverlays();
 }
 
+syncDisplayToggles();
 animate();
 
+let lastWasMobile = isMobileViewport();
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const nowMobile = isMobileViewport();
+  if (nowMobile !== lastWasMobile) {
+    lastWasMobile = nowMobile;
+    if (!nowMobile && mobilePanelOpen) {
+      openDrawer(null);
+    }
+    const pose = topViewActive ? getTopViewPose() : getDefaultCameraPose();
+    camera.position.copy(pose.pos);
+    controls.target.copy(pose.target);
+    controls.update();
+  }
 });
