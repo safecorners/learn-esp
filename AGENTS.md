@@ -6,6 +6,12 @@
 uv sync
 ```
 
+## Dashboard Server (FastAPI + BLE + Three.js)
+
+```bash
+uv run uvicorn server.app:app --reload --host 127.0.0.1 --port 8000
+```
+
 ## mpremote
 
 ```bash
@@ -20,7 +26,7 @@ uv run mpremote ls
 
 # 파일 업로드 후 리셋
 uv run mpremote cp device/main.py :main.py + reset
-uv run mpremote cp device/boot.py :boot.py + cp device/main.py :main.py + reset
+uv run mpremote cp device/config.py :config.py + cp device/ble_nus.py :ble_nus.py + cp device/main.py :main.py + reset
 
 # REPL 접속 (종료: Ctrl+])
 uv run mpremote repl
