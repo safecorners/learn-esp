@@ -41,6 +41,7 @@
   <svg id="leader-svg" class="leader-svg" aria-hidden="true"></svg>
   <div id="callout-layer" class="overlay-layer"></div>
   <div id="telemetry-layer" class="overlay-layer"></div>
+  <div id="pin-badge-layer" class="overlay-layer"></div>
   <div id="tooltip" class="tooltip hidden"></div>
 
   <!-- 1. Left Slim Icon Rail -->
@@ -134,6 +135,14 @@
       <span class="mono-meta">Display</span>
     </div>
     <div class="drawer-body">
+      <div class="setting-row">
+        <span>Pin badges (조립 핀 라벨)</span>
+        <label class="switch"><input id="opt-pin-badges" type="checkbox" checked /><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <span>Lift ESP32 (보드 분리 보기)</span>
+        <label class="switch"><input id="opt-exploded" type="checkbox" /><span class="slider"></span></label>
+      </div>
       <div class="setting-row">
         <span>Callout labels (부품 설명)</span>
         <label class="switch"><input id="opt-callouts" type="checkbox" checked /><span class="slider"></span></label>
@@ -311,26 +320,37 @@
       <!-- TAB: PINOUT -->
       <div class="tab-pane" id="tab-pinout">
         <div class="pane-intro">
-          <h3>WIRING &amp; PINOUT</h3>
-          <p>30핀 확장 쉴드 기준 기본 배선입니다. <code>device/config.py</code>에서 자유롭게 변경할 수 있습니다.</p>
+          <h3>ASSEMBLY &amp; WIRING GUIDE</h3>
+          <p>항목에 마우스를 올리거나 클릭하면 3D 모델에서 해당 배선만 강조되고 핀 위치로 확대됩니다.</p>
         </div>
-        <table class="pinout-table">
+        <div class="assembly-callout">
+          <strong>필수 확인 · 30P 확장 쉴드</strong>
+          <ul>
+            <li><b>노란 점퍼(JUMP)</b>: <code>5V–V</code>에 꽂아야 가운데 <code>V</code> 줄에서 5V 출력</li>
+            <li><b>3줄 헤더 순서</b>: 안쪽 <code>G</code>(GND) · 가운데 <code>V</code>(5V) · 바깥 <code>S</code>(신호)</li>
+          </ul>
+        </div>
+        <button id="btn-clear-wire-focus" class="btn btn-teal-soft full-w hidden" type="button">모든 배선 다시 보기 (ESC)</button>
+        <table class="pinout-table interactive-pinout">
           <thead>
             <tr>
-              <th>PIN</th>
-              <th>CONNECTS TO</th>
-              <th>FUNCTION</th>
+              <th>SHIELD PIN</th>
+              <th>ROW</th>
+              <th>MODULE PIN</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td><span class="pdot" style="--p:#dc3830"></span>D26</td><td>RGB LED (R)</td><td>PWM Red (1kHz)</td></tr>
-            <tr><td><span class="pdot" style="--p:#16a34a"></span>D25</td><td>RGB LED (G)</td><td>PWM Green (1kHz)</td></tr>
-            <tr><td><span class="pdot" style="--p:#2563eb"></span>D33</td><td>RGB LED (B)</td><td>PWM Blue (1kHz)</td></tr>
-            <tr><td><span class="pdot" style="--p:#d97706"></span>D18</td><td>SG90 Signal</td><td>Servo PWM (50Hz)</td></tr>
-            <tr><td><span class="pdot" style="--p:#0f8b8d"></span>D19</td><td>HC-SR04 Trig</td><td>10µs Trigger Pulse</td></tr>
-            <tr><td><span class="pdot" style="--p:#8b5cf6"></span>D21</td><td>HC-SR04 Echo</td><td>Echo Timing (3.3V 분압 권장)</td></tr>
-            <tr><td><span class="pdot" style="--p:#dc2626"></span>5V</td><td>Servo · Sonar</td><td>Shield 5V Power Rail</td></tr>
-            <tr><td><span class="pdot" style="--p:#1b263b"></span>GND</td><td>All Modules</td><td>Common Ground</td></tr>
+            <tr data-wire="rgb_gnd"><td><span class="pdot" style="--p:#1e2430"></span>GND 블록</td><td><span class="row-tag tag-g">GND</span></td><td>RGB LED <code>-</code> (검정)</td></tr>
+            <tr data-wire="rgb_r"><td><span class="pdot" style="--p:#dc3830"></span>D26</td><td><span class="row-tag tag-s">S 바깥</span></td><td>RGB LED <code>R</code> (빨강)</td></tr>
+            <tr data-wire="rgb_g"><td><span class="pdot" style="--p:#16a34a"></span>D25</td><td><span class="row-tag tag-s">S 바깥</span></td><td>RGB LED <code>G</code> (초록)</td></tr>
+            <tr data-wire="rgb_b"><td><span class="pdot" style="--p:#2563eb"></span>D33</td><td><span class="row-tag tag-s">S 바깥</span></td><td>RGB LED <code>B</code> (파랑)</td></tr>
+            <tr data-wire="servo_gnd"><td><span class="pdot" style="--p:#78350f"></span>D18</td><td><span class="row-tag tag-g">G 안쪽</span></td><td>SG90 갈색 (GND)</td></tr>
+            <tr data-wire="servo_vcc"><td><span class="pdot" style="--p:#dc3830"></span>D18</td><td><span class="row-tag tag-v">V 가운데</span></td><td>SG90 빨강 (5V)</td></tr>
+            <tr data-wire="servo_pwm"><td><span class="pdot" style="--p:#ea8c1e"></span>D18</td><td><span class="row-tag tag-s">S 바깥</span></td><td>SG90 주황 (PWM)</td></tr>
+            <tr data-wire="sonar_vcc"><td><span class="pdot" style="--p:#dc3830"></span>D19</td><td><span class="row-tag tag-v">V 가운데</span></td><td>HC-SR04 <code>Vcc</code> (5V)</td></tr>
+            <tr data-wire="sonar_trig"><td><span class="pdot" style="--p:#0f8b8d"></span>D19</td><td><span class="row-tag tag-s">S 바깥</span></td><td>HC-SR04 <code>Trig</code></td></tr>
+            <tr data-wire="sonar_echo"><td><span class="pdot" style="--p:#7c3aed"></span>D21</td><td><span class="row-tag tag-s">S 바깥</span></td><td>HC-SR04 <code>Echo</code></td></tr>
+            <tr data-wire="sonar_gnd"><td><span class="pdot" style="--p:#1e2430"></span>D21</td><td><span class="row-tag tag-g">G 안쪽</span></td><td>HC-SR04 <code>Gnd</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -346,7 +366,7 @@
           <div class="spec-tile"><span>CPU CLOCK</span><strong>240 MHz Dual</strong></div>
           <div class="spec-tile"><span>WIRELESS</span><strong>BLE 4.2 / NUS</strong></div>
           <div class="spec-tile"><span>LOGIC VOLTAGE</span><strong>3.3 V GPIO</strong></div>
-          <div class="spec-tile"><span>SHIELD POWER</span><strong>USB-C / DC 6.5-12V</strong></div>
+          <div class="spec-tile"><span>SHIELD POWER</span><strong>USB-C / DC 6.5-16V</strong></div>
           <div class="spec-tile"><span>SONAR RANGE</span><strong>2 ~ 400 cm</strong></div>
           <div class="spec-tile"><span>SERVO TORQUE</span><strong>SG90 · 1.8 kg·cm</strong></div>
           <div class="spec-tile"><span>SYNC RATE</span><strong>10 Hz BLE / 60 FPS</strong></div>
@@ -396,7 +416,7 @@
   <!-- 5. Bottom-Center Floating 3D Control Dock -->
   <div class="dock-wrap">
     <div class="dock-hint">
-      WASD / 방향키 이동 &middot; 드래그 회전 &middot; <strong>장애물 드래그</strong>로 거리 조절
+      배선 클릭 시 핀 강조 &middot; 스크롤 확대 &middot; <strong>조립 뷰(T)</strong>로 수직 핀 확인
     </div>
     <div class="dock" role="toolbar" aria-label="3D View Controls">
       <button id="dock-rot-left" class="dock-btn" title="왼쪽으로 회전" type="button">
@@ -413,8 +433,18 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
       </button>
       <span class="dock-sep"></span>
+      <button id="dock-top-view" class="dock-btn dock-text-btn" title="상단 수직 조립 뷰 (T)" type="button">
+        조립 뷰
+      </button>
+      <button id="dock-exploded" class="dock-btn dock-text-btn" title="ESP32 보드 소켓 분리 보기 (X)" type="button">
+        보드 분리
+      </button>
       <button id="dock-reset" class="dock-btn" title="기본 시점 (R)" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+      </button>
+      <span class="dock-sep"></span>
+      <button id="dock-pin-badges" class="dock-btn active" title="핀 번호 라벨 토글" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v6M8 6h8M6 10h12v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-7zM9 19v3M15 19v3"/></svg>
       </button>
       <button id="dock-flow" class="dock-btn active" title="전류 흐름 표시 토글" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>

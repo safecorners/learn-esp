@@ -160,6 +160,53 @@ html, body {
   font-size: 10.5px;
 }
 
+/* Crisp 3D-Projected Assembly Pin Badges */
+.pin-badge {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(24, 28, 36, 0.92);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.12s ease;
+}
+.pin-badge:hover {
+  transform: translate(-50%, calc(-100% - 2px));
+  border-color: #38bdf8;
+}
+.pin-badge .pchip {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 6px;
+}
+.pin-badge.badge-jump {
+  background: #f5c518;
+  color: #181c24;
+  border-color: #a16207;
+}
+.pin-badge.badge-active {
+  background: var(--teal);
+  border-color: #ffffff;
+  transform: translate(-50%, calc(-100% - 3px)) scale(1.08);
+  z-index: 6;
+}
+.pin-badge.badge-dim {
+  opacity: 0.22;
+}
+
 /* 1. Left Slim Navigation Rail */
 .rail {
   position: fixed;
@@ -872,6 +919,76 @@ html, body {
   margin-right: 6px;
 }
 
+.assembly-callout {
+  background: #fffbeb;
+  border: 1px solid #f5c518;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #3f2e00;
+  line-height: 1.45;
+}
+.assembly-callout strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #854d0e;
+  margin-bottom: 3px;
+}
+.assembly-callout ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.assembly-callout code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(180, 83, 9, 0.25);
+  border-radius: 4px;
+  padding: 0 4px;
+  color: #1b263b;
+}
+
+.interactive-pinout tbody tr {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.interactive-pinout tbody tr:hover {
+  background: #f3efe6;
+}
+.interactive-pinout tbody tr.active-wire-row {
+  background: var(--teal-soft);
+}
+.interactive-pinout tbody tr.active-wire-row td {
+  color: var(--ink);
+  font-weight: 700;
+}
+.interactive-pinout code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.row-tag {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.row-tag.tag-s { background: #dff1ef; color: #0f766e; }
+.row-tag.tag-v { background: #fee2e2; color: #b91c1c; }
+.row-tag.tag-g { background: #e2e8f0; color: #334155; }
+
 .specs-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1132,6 +1249,16 @@ html, body {
 .dock-btn.active {
   background: var(--teal-soft);
   color: var(--teal);
+}
+
+.dock-text-btn {
+  width: auto;
+  padding: 0 9px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
 .dock-sep {

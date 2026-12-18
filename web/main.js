@@ -17,6 +17,7 @@ const tooltip = document.getElementById("tooltip");
 const leaderSvg = document.getElementById("leader-svg");
 const calloutLayer = document.getElementById("callout-layer");
 const telemetryLayer = document.getElementById("telemetry-layer");
+const pinBadgeLayer = document.getElementById("pin-badge-layer");
 
 const PAPER_COLOR = 0xf8f6f1;
 const scene = new THREE.Scene();
@@ -30,8 +31,10 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   160
 );
-const defaultCamPos = new THREE.Vector3(16.8, 16.2, 22.8);
-const defaultTarget = new THREE.Vector3(1.6, 0.5, 0.4); // 우측 패널 여백 감안한 중앙 정렬
+const defaultCamPos = new THREE.Vector3(16.2, 16.4, 22.4);
+const defaultTarget = new THREE.Vector3(1.5, 0.5, 0.2); // 우측 패널 여백 감안한 중앙 정렬
+const topViewCamPos = new THREE.Vector3(1.4, 29.8, 1.8);
+const topViewTarget = new THREE.Vector3(1.4, 0.2, -0.5);
 camera.position.copy(defaultCamPos);
 
 const renderer = new THREE.WebGLRenderer({
@@ -50,7 +53,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.maxPolarAngle = Math.PI / 2 - 0.05;
-controls.minDistance = 8;
+controls.minDistance = 3.2;
 controls.maxDistance = 48;
 controls.target.copy(defaultTarget);
 
@@ -93,22 +96,23 @@ grid.position.y = 0.005;
 scene.add(grid);
 
 // =========================================================
-// 2. 하드웨어 3D 모델 배치 + 전류 흐름 점퍼선
+// 2. 하드웨어 3D 모델 배치 + 실물 1:1 핀 배선 (중복 핀 0개)
 // =========================================================
 const esp32 = createESP32WithShield();
-esp32.group.position.set(-2.5, 0.01, -0.8);
+esp32.group.position.set(-2.3, 0.01, -0.6);
 scene.add(esp32.group);
 
 const rgbLed = createRGBLedModule();
-rgbLed.group.position.set(-2.1, 0.01, -5.6);
+rgbLed.group.position.set(-1.45, 0.01, -5.85);
+rgbLed.group.rotation.y = Math.PI; // 실물 IMG_0977 핀(-Z)이 ESP32(+Z) 쪽을 정면으로 향하도록 회전
 scene.add(rgbLed.group);
 
 const servo = createServoSG90();
-servo.group.position.set(-4.3, 0.01, 4.1);
+servo.group.position.set(-3.3, 0.01, 4.45);
 scene.add(servo.group);
 
 const sonar = createUltrasonicHCSR04();
-sonar.group.position.set(2.9, 0.01, -2.0);
+sonar.group.position.set(4.15, 0.01, -1.35);
 sonar.group.rotation.y = 0; // 전방(+Z) 개방 공간으로 배치해 장애물 전 구간 100% 가시화
 scene.add(sonar.group);
 
@@ -118,42 +122,356 @@ const toWorld = (obj, localVec) => localVec.clone().applyMatrix4(obj.matrixWorld
 const flowWires = {};
 const wiresGroup = new THREE.Group();
 
-function addWire(key, start, end, colorHex, arcHeight, pulseCount = 2) {
-  const w = createFlowWire(start, end, colorHex, arcHeight, pulseCount);
+function addWire(key, points, colorHex, label, pulseCount = 2, radius = 0.048) {
+  const w = createFlowWire({ key, points, colorHex, label, pulseCount, radius });
   flowWires[key] = w;
   wiresGroup.add(w.mesh);
   return w;
 }
 
-// RGB LED 배선
-addWire("rgb_gnd", toWorld(esp32.group, esp32.anchors.gndTop), toWorld(rgbLed.group, rgbLed.pinOffsets.gnd), 0x262d3d, 1.15, 1);
-addWire("rgb_r", toWorld(esp32.group, esp32.anchors.d26), toWorld(rgbLed.group, rgbLed.pinOffsets.r), 0xdc4437, 1.35, 2);
-addWire("rgb_g", toWorld(esp32.group, esp32.anchors.d25), toWorld(rgbLed.group, rgbLed.pinOffsets.g), 0x16a34a, 1.48, 2);
-addWire("rgb_b", toWorld(esp32.group, esp32.anchors.d33), toWorld(rgbLed.group, rgbLed.pinOffsets.b), 0x2563eb, 1.6, 2);
+/** 수직 핀(start) → 수평/수직 핀(end) 자연스러운 3D 아치 경로 생성 */
+function buildArchPoints(start, end, { liftStart = 0.55, midPoints = [], exitDir = null }) {
+  const pts = [
+    start.clone(),
+    start.clone().add(new THREE.Vector3(0, liftStart, 0)),
+    ...midPoints,
+  ];
+  if (exitDir) {
+    pts.push(end.clone().add(exitDir));
+  }
+  pts.push(end.clone());
+  return pts;
+}
 
-// SG90 서보 배선
-const servoOriginW = toWorld(servo.group, servo.wireOrigin);
-addWire("servo_gnd", toWorld(esp32.group, esp32.anchors.gndBot), servoOriginW.clone().add(new THREE.Vector3(0, 0, -0.1)), 0x78350f, 0.9, 1);
-addWire("servo_vcc", toWorld(esp32.group, esp32.anchors.vccBot), servoOriginW.clone(), 0xdc4437, 1.05, 2);
-addWire("servo_pwm", toWorld(esp32.group, esp32.anchors.d18), servoOriginW.clone().add(new THREE.Vector3(0, 0, 0.1)), 0xea8c1e, 1.25, 2);
+// --- A. RGB LED 배선 (상단 GND 블록 + D26/D25/D33 S 바깥줄 ↔ RGB LED -, R, G, B) ---
+const rgbGndStart = toWorld(esp32.group, esp32.anchors.rgbGnd);
+const rgbGndEnd = toWorld(rgbLed.group, rgbLed.pinOffsets.gnd);
+addWire(
+  "rgb_gnd",
+  buildArchPoints(rgbGndStart, rgbGndEnd, {
+    liftStart: 0.72,
+    midPoints: [
+      new THREE.Vector3(-3.85, 1.95, -3.55),
+      new THREE.Vector3(-2.15, 1.95, -3.72),
+    ],
+    exitDir: new THREE.Vector3(0, 0.22, 0.42),
+  }),
+  0x1e2430,
+  "[RGB GND] 쉴드 상단 GND 블록 ↔ RGB LED '-' (검정)",
+  1
+);
 
-// HC-SR04 초음파 배선
-addWire("sonar_vcc", toWorld(esp32.group, esp32.anchors.vccBot), toWorld(sonar.group, sonar.pinOffsets.vcc), 0xdc4437, 1.1, 2);
-addWire("sonar_trig", toWorld(esp32.group, esp32.anchors.d19), toWorld(sonar.group, sonar.pinOffsets.trig), 0x0f8b8d, 1.28, 2);
-addWire("sonar_echo", toWorld(esp32.group, esp32.anchors.d21), toWorld(sonar.group, sonar.pinOffsets.echo), 0x7c3aed, 1.42, 2);
-addWire("sonar_gnd", toWorld(esp32.group, esp32.anchors.gndBot), toWorld(sonar.group, sonar.pinOffsets.gnd), 0x262d3d, 0.95, 1);
+const rgbRStart = toWorld(esp32.group, esp32.anchors.d26_S);
+const rgbREnd = toWorld(rgbLed.group, rgbLed.pinOffsets.r);
+addWire(
+  "rgb_r",
+  buildArchPoints(rgbRStart, rgbREnd, {
+    liftStart: 0.55,
+    midPoints: [new THREE.Vector3(-1.55, 1.38, -3.55)],
+    exitDir: new THREE.Vector3(0, 0.16, 0.36),
+  }),
+  0xdc3830,
+  "[RGB R] 쉴드 D26 (S · 바깥줄) ↔ RGB LED R (빨강)",
+  2
+);
+
+const rgbGStart = toWorld(esp32.group, esp32.anchors.d25_S);
+const rgbGEnd = toWorld(rgbLed.group, rgbLed.pinOffsets.g);
+addWire(
+  "rgb_g",
+  buildArchPoints(rgbGStart, rgbGEnd, {
+    liftStart: 0.68,
+    midPoints: [new THREE.Vector3(-1.5, 1.62, -3.55)],
+    exitDir: new THREE.Vector3(0, 0.18, 0.38),
+  }),
+  0x16a34a,
+  "[RGB G] 쉴드 D25 (S · 바깥줄) ↔ RGB LED G (초록)",
+  2
+);
+
+const rgbBStart = toWorld(esp32.group, esp32.anchors.d33_S);
+const rgbBEnd = toWorld(rgbLed.group, rgbLed.pinOffsets.b);
+addWire(
+  "rgb_b",
+  buildArchPoints(rgbBStart, rgbBEnd, {
+    liftStart: 0.82,
+    midPoints: [new THREE.Vector3(-1.42, 1.86, -3.52)],
+    exitDir: new THREE.Vector3(0, 0.2, 0.4),
+  }),
+  0x2563eb,
+  "[RGB B] 쉴드 D33 (S · 바깥줄) ↔ RGB LED B (파랑)",
+  2
+);
+
+// --- B. SG90 서보 3선 리본 배선 (하단 D18 열 G-V-S 3핀 일체형 커넥터 직결!) ---
+const sGndStart = toWorld(esp32.group, esp32.anchors.d18_G);
+const sVccStart = toWorld(esp32.group, esp32.anchors.d18_V);
+const sPwmStart = toWorld(esp32.group, esp32.anchors.d18_S);
+const sGndEnd = toWorld(servo.group, servo.wireOrigins.gnd);
+const sVccEnd = toWorld(servo.group, servo.wireOrigins.vcc);
+const sPwmEnd = toWorld(servo.group, servo.wireOrigins.pwm);
+
+addWire(
+  "servo_gnd",
+  [
+    sGndStart,
+    sGndStart.clone().add(new THREE.Vector3(0, 0.55, 0.08)),
+    new THREE.Vector3(-1.32, 0.92, 2.72),
+    new THREE.Vector3(-1.58, 0.42, 4.18),
+    sGndEnd,
+  ],
+  0x78350f,
+  "[SG90 GND] 쉴드 D18 (G · 안쪽줄) ↔ 서보 갈색선",
+  1,
+  0.044
+);
+addWire(
+  "servo_vcc",
+  [
+    sVccStart,
+    sVccStart.clone().add(new THREE.Vector3(0, 0.52, 0.08)),
+    new THREE.Vector3(-1.26, 0.88, 2.86),
+    new THREE.Vector3(-1.54, 0.42, 4.35),
+    sVccEnd,
+  ],
+  0xdc3830,
+  "[SG90 5V] 쉴드 D18 (V · 가운데줄 5V) ↔ 서보 빨간선",
+  2,
+  0.044
+);
+addWire(
+  "servo_pwm",
+  [
+    sPwmStart,
+    sPwmStart.clone().add(new THREE.Vector3(0, 0.48, 0.08)),
+    new THREE.Vector3(-1.2, 0.84, 3.0),
+    new THREE.Vector3(-1.5, 0.42, 4.52),
+    sPwmEnd,
+  ],
+  0xea8c1e,
+  "[SG90 PWM] 쉴드 D18 (S · 바깥줄) ↔ 서보 주황선",
+  2,
+  0.044
+);
+
+// --- C. HC-SR04 초음파 4선 배선 (D19 V/S, D21 S/G → 우측 통로 경유 → 초음파 후면 4핀) ---
+const uVccStart = toWorld(esp32.group, esp32.anchors.d19_V);
+const uTrigStart = toWorld(esp32.group, esp32.anchors.d19_S);
+const uEchoStart = toWorld(esp32.group, esp32.anchors.d21_S);
+const uGndStart = toWorld(esp32.group, esp32.anchors.d21_G);
+
+const uVccEnd = toWorld(sonar.group, sonar.pinOffsets.vcc);
+const uTrigEnd = toWorld(sonar.group, sonar.pinOffsets.trig);
+const uEchoEnd = toWorld(sonar.group, sonar.pinOffsets.echo);
+const uGndEnd = toWorld(sonar.group, sonar.pinOffsets.gnd);
+
+addWire(
+  "sonar_vcc",
+  [
+    uVccStart,
+    uVccStart.clone().add(new THREE.Vector3(0, 0.62, 0)),
+    new THREE.Vector3(1.52, 0.86, 1.48),
+    new THREE.Vector3(1.62, 0.62, -1.9),
+    new THREE.Vector3(3.15, 0.56, -2.55),
+    uVccEnd,
+  ],
+  0xdc3830,
+  "[HC-SR04 Vcc] 쉴드 D19 (V · 가운데줄 5V) ↔ 초음파 Vcc (빨강)",
+  2
+);
+addWire(
+  "sonar_trig",
+  [
+    uTrigStart,
+    uTrigStart.clone().add(new THREE.Vector3(0, 0.56, 0)),
+    new THREE.Vector3(1.62, 0.72, 1.72),
+    new THREE.Vector3(1.74, 0.54, -2.05),
+    new THREE.Vector3(3.52, 0.54, -2.72),
+    uTrigEnd,
+  ],
+  0x0f8b8d,
+  "[HC-SR04 Trig] 쉴드 D19 (S · 바깥줄) ↔ 초음파 Trig (틸)",
+  2
+);
+addWire(
+  "sonar_echo",
+  [
+    uEchoStart,
+    uEchoStart.clone().add(new THREE.Vector3(0, 0.48, 0)),
+    new THREE.Vector3(1.72, 0.58, 1.82),
+    new THREE.Vector3(1.86, 0.46, -2.2),
+    new THREE.Vector3(3.98, 0.52, -2.88),
+    uEchoEnd,
+  ],
+  0x7c3aed,
+  "[HC-SR04 Echo] 쉴드 D21 (S · 바깥줄) ↔ 초음파 Echo (보라)",
+  2
+);
+addWire(
+  "sonar_gnd",
+  [
+    uGndStart,
+    uGndStart.clone().add(new THREE.Vector3(0, 0.7, 0)),
+    new THREE.Vector3(1.42, 0.98, 1.25),
+    new THREE.Vector3(1.5, 0.72, -1.75),
+    new THREE.Vector3(4.35, 0.6, -3.05),
+    uGndEnd,
+  ],
+  0x1e2430,
+  "[HC-SR04 Gnd] 쉴드 D21 (G · 안쪽줄) ↔ 초음파 Gnd (검정)",
+  1
+);
 
 scene.add(wiresGroup);
 
 // =========================================================
-// 3. 2D 프로젝션 콜아웃 카드 & 실시간 와이어 텔레메트리 배지
+// 3. 2D 프로젝션 콜아웃 카드, 와이어 텔레메트리 & 조립 핀 라벨
 // =========================================================
 const displayOpts = {
   callouts: true,
   telemetry: true,
+  pinBadges: true,
+  exploded: false,
   flow: true,
   grid: true,
 };
+
+let lockedWireKey = null;
+let hoveredWireKey = null;
+
+function applyWireHighlightState() {
+  const activeKey = hoveredWireKey || lockedWireKey;
+  Object.values(flowWires).forEach((w) => {
+    if (!activeKey) w.setHighlight("normal");
+    else w.setHighlight(w.key === activeKey ? "active" : "dim");
+  });
+
+  pinBadgeNodes.forEach(({ spec, el }) => {
+    if (!activeKey) {
+      el.classList.remove("badge-active", "badge-dim");
+    } else if (spec.wires.includes(activeKey)) {
+      el.classList.add("badge-active");
+      el.classList.remove("badge-dim");
+    } else {
+      el.classList.remove("badge-active");
+      el.classList.add("badge-dim");
+    }
+  });
+
+  document.querySelectorAll(".interactive-pinout tbody tr").forEach((tr) => {
+    tr.classList.toggle("active-wire-row", Boolean(activeKey && tr.dataset.wire === activeKey));
+  });
+
+  if (ui.btnClearWireFocus) {
+    ui.btnClearWireFocus.classList.toggle("hidden", !lockedWireKey);
+  }
+}
+
+const pinBadgeSpecs = [
+  {
+    id: "jump",
+    text: "JUMP 5V–V",
+    color: "#f5c518",
+    isJump: true,
+    dx: -36,
+    dy: -24,
+    wires: ["servo_vcc", "sonar_vcc"],
+    getPos: () => toWorld(esp32.group, esp32.pinBadges.jump),
+    onClick: () => focusWire("servo_vcc"),
+  },
+  {
+    id: "rgb_gnd",
+    text: "GND → RGB(-)",
+    color: "#1e2430",
+    dx: -24,
+    dy: -38,
+    wires: ["rgb_gnd"],
+    getPos: () => toWorld(esp32.group, esp32.pinBadges.rgbGnd),
+    onClick: () => toggleWireLock("rgb_gnd"),
+  },
+  {
+    id: "d26",
+    text: "D26·S (R)",
+    color: "#dc3830",
+    dx: -68,
+    dy: -24,
+    wires: ["rgb_r"],
+    getPos: () => toWorld(esp32.group, esp32.pinBadges.d26),
+    onClick: () => toggleWireLock("rgb_r"),
+  },
+  {
+    id: "d25",
+    text: "D25·S (G)",
+    color: "#16a34a",
+    dx: 0,
+    dy: -54,
+    wires: ["rgb_g"],
+    getPos: () => toWorld(esp32.group, esp32.pinBadges.d25),
+    onClick: () => toggleWireLock("rgb_g"),
+  },
+  {
+    id: "d33",
+    text: "D33·S (B)",
+    color: "#2563eb",
+    dx: 68,
+    dy: -24,
+    wires: ["rgb_b"],
+    getPos: () => toWorld(esp32.group, esp32.pinBadges.d33),
+    onClick: () => toggleWireLock("rgb_b"),
+  },
+  {
+    id: "d18",
+    text: "D18 G·V·S (SG90)",
+    color: "#ea8c1e",
+    dx: -84,
+    dy: 46,
+    wires: ["servo_gnd", "servo_vcc", "servo_pwm"],
+    getPos: () => toWorld(esp32.group, esp32.pinBadges.d18),
+    onClick: () => toggleWireLock("servo_pwm"),
+  },
+  {
+    id: "d19",
+    text: "D19 V·S (Vcc/Trig)",
+    color: "#0f8b8d",
+    dx: 12,
+    dy: 84,
+    wires: ["sonar_vcc", "sonar_trig"],
+    getPos: () => toWorld(esp32.group, esp32.pinBadges.d19),
+    onClick: () => toggleWireLock("sonar_trig"),
+  },
+  {
+    id: "d21",
+    text: "D21 G·S (Gnd/Echo)",
+    color: "#7c3aed",
+    dx: 92,
+    dy: 46,
+    wires: ["sonar_gnd", "sonar_echo"],
+    getPos: () => toWorld(esp32.group, esp32.pinBadges.d21),
+    onClick: () => toggleWireLock("sonar_echo"),
+  },
+];
+
+const pinBadgeNodes = pinBadgeSpecs.map((spec) => {
+  const el = document.createElement("div");
+  el.className = spec.isJump ? "pin-badge badge-jump" : "pin-badge";
+  el.innerHTML = spec.isJump
+    ? `<span>${spec.text}</span>`
+    : `<span class="pchip" style="background:${spec.color}"></span><span>${spec.text}</span>`;
+  el.addEventListener("mouseenter", () => {
+    hoveredWireKey = spec.wires[0];
+    applyWireHighlightState();
+  });
+  el.addEventListener("mouseleave", () => {
+    hoveredWireKey = null;
+    applyWireHighlightState();
+  });
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    spec.onClick();
+  });
+  pinBadgeLayer.appendChild(el);
+  return { spec, el };
+});
 
 const calloutSpecs = [
   {
@@ -235,7 +553,7 @@ const telemetrySpecs = [
   {
     id: "rgb",
     dotColor: "#0f8b8d",
-    getPos: () => flowWires.rgb_g.curve.getPointAt(0.5),
+    getPos: () => toWorld(rgbLed.group, new THREE.Vector3(-1.45, 0.5, 0.05)),
     getText: () => `RGB ${appState.rgb.join("·")}`,
   },
   {
@@ -292,6 +610,30 @@ function updateOverlays() {
     svgParts.push(
       `<line x1="${anchor.x.toFixed(1)}" y1="${anchor.y.toFixed(1)}" x2="${cardX.toFixed(1)}" y2="${lineEndY.toFixed(1)}" stroke="#1b263b" stroke-width="1.25" stroke-dasharray="3 3" opacity="0.65" />`,
       `<circle cx="${anchor.x.toFixed(1)}" cy="${anchor.y.toFixed(1)}" r="4" fill="#f8f6f1" stroke="#0f8b8d" stroke-width="2" />`
+    );
+  });
+
+  // 조립용 핀 라벨 배지 프로젝션 (미세 지시선 포함)
+  pinBadgeNodes.forEach(({ spec, el }) => {
+    if (!displayOpts.pinBadges) {
+      el.style.display = "none";
+      return;
+    }
+    const anchor = projectToScreen(spec.getPos());
+    if (!anchor || anchor.x < 68 || anchor.x > maxRightX || anchor.y < 64 || anchor.y > window.innerHeight - 64) {
+      el.style.display = "none";
+      return;
+    }
+    const bx = Math.max(108, Math.min(maxRightX - 58, anchor.x + (spec.dx || 0)));
+    const by = Math.max(84, Math.min(window.innerHeight - 68, anchor.y + (spec.dy || -24)));
+    el.style.display = "inline-flex";
+    el.style.left = `${bx}px`;
+    el.style.top = `${by}px`;
+
+    const lineEndY = (spec.dy || -24) < 0 ? by : by - 18;
+    svgParts.push(
+      `<line x1="${anchor.x.toFixed(1)}" y1="${anchor.y.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${lineEndY.toFixed(1)}" stroke="${spec.color}" stroke-width="1.3" opacity="0.72" />`,
+      `<circle cx="${anchor.x.toFixed(1)}" cy="${anchor.y.toFixed(1)}" r="3.2" fill="${spec.color}" stroke="#ffffff" stroke-width="1.2" />`
     );
   });
 
@@ -387,17 +729,24 @@ const ui = {
   packetLog: document.getElementById("packet-log"),
   btnClearLog: document.getElementById("btn-clear-log"),
 
+  optPinBadges: document.getElementById("opt-pin-badges"),
+  optExploded: document.getElementById("opt-exploded"),
   optCallouts: document.getElementById("opt-callouts"),
   optTelemetry: document.getElementById("opt-telemetry"),
   optFlow: document.getElementById("opt-flow"),
   optGrid: document.getElementById("opt-grid"),
   optResetCam: document.getElementById("opt-reset-cam"),
 
+  btnClearWireFocus: document.getElementById("btn-clear-wire-focus"),
+
   dockRotLeft: document.getElementById("dock-rot-left"),
   dockRotRight: document.getElementById("dock-rot-right"),
   dockZoomOut: document.getElementById("dock-zoom-out"),
   dockZoomIn: document.getElementById("dock-zoom-in"),
+  dockTopView: document.getElementById("dock-top-view"),
+  dockExploded: document.getElementById("dock-exploded"),
   dockReset: document.getElementById("dock-reset"),
+  dockPinBadges: document.getElementById("dock-pin-badges"),
   dockFlow: document.getElementById("dock-flow"),
   dockLabels: document.getElementById("dock-labels"),
 };
@@ -808,42 +1157,131 @@ ui.btnBleConnect.onclick = () => {
 ui.btnBleDisconnect.onclick = () => sendWS({ t: "ble_disconnect" });
 
 // 설정 토글 동기화
+let topViewActive = false;
 function syncDisplayToggles() {
   grid.visible = displayOpts.grid;
+  esp32.setExploded(displayOpts.exploded);
+  ui.optPinBadges.checked = displayOpts.pinBadges;
+  ui.optExploded.checked = displayOpts.exploded;
   ui.optCallouts.checked = displayOpts.callouts;
   ui.optTelemetry.checked = displayOpts.telemetry;
   ui.optFlow.checked = displayOpts.flow;
   ui.optGrid.checked = displayOpts.grid;
+  ui.dockPinBadges.classList.toggle("active", displayOpts.pinBadges);
+  ui.dockExploded.classList.toggle("active", displayOpts.exploded);
+  ui.dockTopView.classList.toggle("active", topViewActive);
   ui.dockFlow.classList.toggle("active", displayOpts.flow);
   ui.dockLabels.classList.toggle("active", displayOpts.callouts);
 }
 
+function toggleExplodedView(nextVal) {
+  displayOpts.exploded = typeof nextVal === "boolean" ? nextVal : !displayOpts.exploded;
+  if (displayOpts.exploded && topViewActive) {
+    // 수직 탑뷰에서 보드 분리를 누르면 소켓·핀 결합 구조가 바로 보이도록 입체 각도로 전환
+    topViewActive = false;
+    camera.position.set(5.4, 9.6, 9.2);
+    controls.target.set(-1.5, 1.0, -0.5);
+    controls.update();
+  }
+  syncDisplayToggles();
+}
+
+ui.optPinBadges.onchange = () => { displayOpts.pinBadges = ui.optPinBadges.checked; syncDisplayToggles(); };
+ui.optExploded.onchange = () => toggleExplodedView(ui.optExploded.checked);
 ui.optCallouts.onchange = () => { displayOpts.callouts = ui.optCallouts.checked; syncDisplayToggles(); };
 ui.optTelemetry.onchange = () => { displayOpts.telemetry = ui.optTelemetry.checked; syncDisplayToggles(); };
 ui.optFlow.onchange = () => { displayOpts.flow = ui.optFlow.checked; syncDisplayToggles(); };
 ui.optGrid.onchange = () => { displayOpts.grid = ui.optGrid.checked; syncDisplayToggles(); };
 
+ui.dockPinBadges.onclick = () => { displayOpts.pinBadges = !displayOpts.pinBadges; syncDisplayToggles(); };
+ui.dockExploded.onclick = () => toggleExplodedView();
 ui.dockFlow.onclick = () => { displayOpts.flow = !displayOpts.flow; syncDisplayToggles(); };
 ui.dockLabels.onclick = () => { displayOpts.callouts = !displayOpts.callouts; syncDisplayToggles(); };
 
-// 카메라 포커스 / 회전 / 줌
+// 카메라 포커스 / 상단 조립 뷰 / 배선 하이라이트 / 회전 / 줌
 function resetCamera() {
+  topViewActive = false;
+  lockedWireKey = null;
+  hoveredWireKey = null;
+  applyWireHighlightState();
   camera.position.copy(defaultCamPos);
   controls.target.copy(defaultTarget);
   smoothVelocity.set(0, 0, 0);
   controls.update();
+  syncDisplayToggles();
+}
+
+function toggleTopAssemblyView() {
+  topViewActive = !topViewActive;
+  smoothVelocity.set(0, 0, 0);
+  if (topViewActive) {
+    displayOpts.pinBadges = true;
+    camera.position.copy(topViewCamPos);
+    controls.target.copy(topViewTarget);
+  } else {
+    camera.position.copy(defaultCamPos);
+    controls.target.copy(defaultTarget);
+  }
+  controls.update();
+  syncDisplayToggles();
+}
+
+function focusWire(wireKey) {
+  const w = flowWires[wireKey];
+  if (!w) return;
+  lockedWireKey = wireKey;
+  topViewActive = false;
+  applyWireHighlightState();
+  syncDisplayToggles();
+  const mid = w.curve.getPointAt(0.32);
+  controls.target.copy(mid);
+  camera.position.copy(mid).add(new THREE.Vector3(2.8, 7.6, 5.2));
+  controls.update();
+}
+
+function toggleWireLock(wireKey) {
+  if (lockedWireKey === wireKey) {
+    lockedWireKey = null;
+    applyWireHighlightState();
+  } else {
+    focusWire(wireKey);
+  }
+}
+
+document.querySelectorAll(".interactive-pinout tbody tr").forEach((tr) => {
+  const key = tr.dataset.wire;
+  if (!key) return;
+  tr.addEventListener("mouseenter", () => {
+    hoveredWireKey = key;
+    applyWireHighlightState();
+  });
+  tr.addEventListener("mouseleave", () => {
+    hoveredWireKey = null;
+    applyWireHighlightState();
+  });
+  tr.addEventListener("click", () => toggleWireLock(key));
+});
+
+if (ui.btnClearWireFocus) {
+  ui.btnClearWireFocus.onclick = () => {
+    lockedWireKey = null;
+    hoveredWireKey = null;
+    applyWireHighlightState();
+  };
 }
 
 function focusComponent(id) {
   const map = {
-    esp32: new THREE.Vector3(-2.2, 0.8, -0.8),
-    rgb: new THREE.Vector3(-2.1, 0.5, -5.6),
-    servo: new THREE.Vector3(-4.2, 1.4, 4.1),
-    sonar: new THREE.Vector3(2.9, 0.9, 0.6),
+    esp32: new THREE.Vector3(-2.1, 0.7, -0.6),
+    rgb: new THREE.Vector3(-1.45, 0.5, -5.85),
+    servo: new THREE.Vector3(-3.3, 1.4, 4.45),
+    sonar: new THREE.Vector3(4.15, 0.9, -0.2),
   };
   const target = map[id];
   if (!target) return;
-  const offset = camera.position.clone().sub(controls.target).normalize().multiplyScalar(14);
+  topViewActive = false;
+  syncDisplayToggles();
+  const offset = camera.position.clone().sub(controls.target).normalize().multiplyScalar(10.5);
   controls.target.copy(target);
   camera.position.copy(target).add(offset);
   controls.update();
@@ -872,6 +1310,7 @@ ui.dockRotLeft.onclick = () => orbitStep(Math.PI / 8);
 ui.dockRotRight.onclick = () => orbitStep(-Math.PI / 8);
 ui.dockZoomIn.onclick = () => zoomStep(0.84);
 ui.dockZoomOut.onclick = () => zoomStep(1.18);
+ui.dockTopView.onclick = toggleTopAssemblyView;
 ui.dockReset.onclick = resetCamera;
 ui.optResetCam.onclick = resetCamera;
 
@@ -990,7 +1429,7 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.5);
 const dragHitPoint = new THREE.Vector3();
-const interactiveRoots = [esp32.group, rgbLed.group, servo.group, sonar.group];
+const interactiveRoots = [wiresGroup, esp32.group, rgbLed.group, servo.group, sonar.group];
 
 let pointerDownPos = null;
 let draggingObstacle = false;
@@ -1042,12 +1481,21 @@ renderer.domElement.addEventListener("pointermove", (ev) => {
 
   const hit = getHit(ev);
   if (hit) {
+    const wireKey = hit.object.userData.wireKey || null;
+    if (hoveredWireKey !== wireKey) {
+      hoveredWireKey = wireKey;
+      applyWireHighlightState();
+    }
     renderer.domElement.style.cursor = hit.object.userData.interactive === "obstacle" ? "ew-resize" : "pointer";
     tooltip.textContent = hit.object.userData.label;
     tooltip.style.left = `${ev.clientX + 14}px`;
     tooltip.style.top = `${ev.clientY + 14}px`;
     tooltip.classList.remove("hidden");
   } else {
+    if (hoveredWireKey !== null) {
+      hoveredWireKey = null;
+      applyWireHighlightState();
+    }
     renderer.domElement.style.cursor = "grab";
     tooltip.classList.add("hidden");
   }
@@ -1066,10 +1514,21 @@ window.addEventListener("pointerup", (ev) => {
   if (dist > 6) return;
 
   const hit = getHit(ev);
-  if (!hit) return;
+  if (!hit) {
+    if (lockedWireKey) {
+      lockedWireKey = null;
+      applyWireHighlightState();
+    }
+    return;
+  }
   const target = hit.object.userData.interactive;
+  if (hit.object.userData.wireKey) {
+    toggleWireLock(hit.object.userData.wireKey);
+    return;
+  }
   if (target === "rgb") ui.btnRgbToggle.click();
   else if (target === "servo") cycleServo();
+  else if (target === "jumper") focusWire("servo_vcc");
 });
 
 // =========================================================
@@ -1102,6 +1561,16 @@ window.addEventListener("keydown", (ev) => {
   } else if (code === "KeyR") {
     ev.preventDefault();
     resetCamera();
+  } else if (code === "KeyT") {
+    ev.preventDefault();
+    toggleTopAssemblyView();
+  } else if (code === "KeyX") {
+    ev.preventDefault();
+    toggleExplodedView();
+  } else if (code === "Escape") {
+    lockedWireKey = null;
+    hoveredWireKey = null;
+    applyWireHighlightState();
   }
 });
 
@@ -1171,6 +1640,7 @@ function animate() {
 
   updateKeyboardMove(dt);
   controls.update();
+  esp32.update(dt);
   servo.update(dt);
   sonar.update(dt);
 
