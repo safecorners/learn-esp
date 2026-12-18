@@ -1025,40 +1025,57 @@ export function createRGBLedModule() {
     group.add(pin);
   });
 
-  // 5mm 워터클리어 RGB LED 캡슐 (IMG_0977.JPG 투명 벌브 + 내부 발광 코어 + 바닥 글로우)
+  // 5mm 고대비 디퓨즈 RGB LED 캡슐 (흰 배경에서도 또렷한 실루엣 + 선명한 발광 컬러)
   const ledZ = 0.04;
+  // 하단 다크 베젤 칼라 + 베이스 플랜지
+  const ledBezel = addInkShell(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.43, 0.1, 24), celMat(0x252c3b, { roughness: 0.6 })),
+    1.05
+  );
+  ledBezel.position.set(0, pcbH + 0.05, ledZ);
+  group.add(ledBezel);
+
   const ledFlange = addInkShell(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.11, 24), celMat(0xe2e8f0, { transparent: true, opacity: 0.78 })),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.37, 0.1, 24), celMat(0x94a3b8, { roughness: 0.4 })),
     1.07
   );
-  ledFlange.position.set(0, pcbH + 0.06, ledZ);
+  ledFlange.position.set(0, pcbH + 0.14, ledZ);
   group.add(ledFlange);
 
   const ledMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: 0x9aa8ba,
     emissive: 0x0f8b8d,
-    emissiveIntensity: 1.4,
-    roughness: 0.16,
-    transparent: true,
-    opacity: 0.86,
+    emissiveIntensity: 1.0,
+    roughness: 0.32,
+    metalness: 0.04,
   });
 
-  const ledCyl = addInkShell(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.44, 24), ledMat), 1.07);
-  ledCyl.position.set(0, pcbH + 0.34, ledZ);
+  const ledCyl = addInkShell(new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.46, 28), ledMat), 1.095);
+  ledCyl.position.set(0, pcbH + 0.42, ledZ);
   ledCyl.castShadow = true;
   group.add(ledCyl);
 
   const ledDome = addInkShell(
-    new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), ledMat),
-    1.07
+    new THREE.Mesh(new THREE.SphereGeometry(0.31, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2), ledMat),
+    1.095
   );
-  ledDome.position.set(0, pcbH + 0.56, ledZ);
+  ledDome.position.set(0, pcbH + 0.65, ledZ);
   group.add(ledDome);
 
-  // 내부 발광 다이 코어
-  const coreMat = new THREE.MeshBasicMaterial({ color: 0x0f8b8d });
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), coreMat);
-  core.position.set(0, pcbH + 0.32, ledZ);
+  // 캡슐 허리 부분 미세 다크 림(탑뷰/흰 배경에서도 입체 형태 명확히 구분)
+  const domeSeam = new THREE.Mesh(
+    new THREE.TorusGeometry(0.315, 0.018, 8, 28),
+    celMat(0x1b263b, { roughness: 0.7 })
+  );
+  domeSeam.rotation.x = Math.PI / 2;
+  domeSeam.position.set(0, pcbH + 0.64, ledZ);
+  group.add(domeSeam);
+
+  // 상단 돔 위 선명한 하이라이트 캡 (발광 시 밝은 코어, 소등 시 어두운 리드 프레임 느낌)
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
+  const core = new THREE.Mesh(new THREE.CircleGeometry(0.11, 18), coreMat);
+  core.rotation.x = -Math.PI / 2;
+  core.position.set(0, pcbH + 0.965, ledZ);
   group.add(core);
 
   const glowTex = makeCanvasTexture(256, 256, (ctx, w, h) => {
@@ -1110,10 +1127,19 @@ export function createRGBLedModule() {
   function setRGB(r, g, b) {
     const color = new THREE.Color(r / 255, g / 255, b / 255);
     const brightness = Math.max(r, g, b) / 255;
-    ledMat.emissive.copy(color);
-    ledMat.emissiveIntensity = brightness > 0.01 ? 0.5 + brightness * 1.6 : 0.0;
-    ledMat.color.setRGB(0.84 + (r / 255) * 0.16, 0.84 + (g / 255) * 0.16, 0.84 + (b / 255) * 0.16);
-    coreMat.color.copy(brightness > 0.02 ? color : new THREE.Color(0x94a3b8));
+    if (brightness > 0.02) {
+      // 점등 시 채도가 유지되도록 흰색 혼합을 최소화해 흰 배경에서도 색상 선명하게 표시
+      ledMat.color.copy(color).lerp(new THREE.Color(0xffffff), 0.16);
+      ledMat.emissive.copy(color);
+      ledMat.emissiveIntensity = 0.45 + brightness * 1.15;
+      coreMat.color.copy(color).lerp(new THREE.Color(0xffffff), 0.55);
+    } else {
+      // 소등 시에도 흰 제도지 배경과 명확히 구분되는 쿨 슬레이트 반투명 디퓨저 톤
+      ledMat.color.setHex(0x8c9bad);
+      ledMat.emissive.setHex(0x000000);
+      ledMat.emissiveIntensity = 0.0;
+      coreMat.color.setHex(0x475569);
+    }
     glowDiscMat.color.copy(color);
     glowDiscMat.opacity = brightness * 0.65;
     pointLight.color.copy(color);
@@ -1269,8 +1295,9 @@ export function createServoSG90() {
     hornPivot.add(h);
   });
 
+  const pointerMat = celMat(0x0f8b8d);
   const pointerDot = addInkShell(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.18, 14), celMat(0x0f8b8d)),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.19, 14), pointerMat),
     1.15
   );
   pointerDot.position.set(1.12, 0.09, 0);
@@ -1283,28 +1310,61 @@ export function createServoSG90() {
   screw.position.y = 0.17;
   hornPivot.add(screw);
 
+  // 날개를 쉽게 잡을 수 있도록 살짝 여유 있는 투명 히트박스 추가
+  const hornHitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(2.96, 0.44, 0.72),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false })
+  );
+  hornHitbox.position.y = 0.08;
+  hornPivot.add(hornHitbox);
+
   // 0~180° 점선 반원 각도 가이드
   const arcPoints = [];
   for (let deg = 0; deg <= 180; deg += 5) {
     const rad = THREE.MathUtils.degToRad(deg - 90);
     arcPoints.push(new THREE.Vector3(Math.cos(rad) * 1.75, 0.03, -Math.sin(rad) * 1.75));
   }
-  const arcLine = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(arcPoints),
-    new THREE.LineDashedMaterial({ color: 0x0f8b8d, dashSize: 0.16, gapSize: 0.12 })
-  );
+  const arcMat = new THREE.LineDashedMaterial({ color: 0x0f8b8d, dashSize: 0.16, gapSize: 0.12 });
+  const arcLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(arcPoints), arcMat);
   arcLine.computeLineDistances();
   arcLine.position.set(0.55, 2.62, 0);
   group.add(arcLine);
 
   group.add(hornPivot);
-  tagInteractive(group, "servo", "Tower Pro SG90 서보모터 (클릭: 0° / 90° / 180° 전환)");
+  tagInteractive(group, "servo", "Tower Pro SG90 서보모터 (본체 클릭: 0°/90°/180° · 날개 드래그: 자유 회전)");
+  tagInteractive(hornPivot, "servo_horn", "서보 날개 (드래그해서 0°~180° 각도 조절!)");
 
   let currentAngle = 90;
   let targetAngle = 90;
 
   function setTargetAngle(deg) {
     targetAngle = Math.max(0, Math.min(180, Number(deg)));
+  }
+
+  function setAngleImmediate(deg) {
+    const clamped = Math.max(0, Math.min(180, Number(deg)));
+    targetAngle = clamped;
+    currentAngle = clamped;
+    hornPivot.rotation.y = THREE.MathUtils.degToRad(currentAngle - 90);
+  }
+
+  function setHornHover(active) {
+    pointerMat.emissive.setHex(active ? 0x14b8a6 : 0x000000);
+    pointerMat.emissiveIntensity = active ? 0.9 : 0.0;
+    arcMat.color.setHex(active ? 0xd97706 : 0x0f8b8d);
+  }
+
+  function getHornPivotWorldPos() {
+    const pos = new THREE.Vector3();
+    hornPivot.getWorldPosition(pos);
+    return pos;
+  }
+
+  function worldPointToAngle(worldPt) {
+    const localPt = group.worldToLocal(worldPt.clone());
+    const dx = localPt.x - hornPivot.position.x;
+    const dz = localPt.z - hornPivot.position.z;
+    return THREE.MathUtils.radToDeg(Math.atan2(-dz, dx)) + 90;
   }
 
   function update(dt) {
@@ -1314,7 +1374,12 @@ export function createServoSG90() {
 
   return {
     group,
+    hornPivot,
     setTargetAngle,
+    setAngleImmediate,
+    setHornHover,
+    getHornPivotWorldPos,
+    worldPointToAngle,
     update,
     calloutAnchor: new THREE.Vector3(0.55, 2.95, 0),
     // 3선 평행 리본 출구: 갈색(GND), 빨강(5V), 주황(PWM)
@@ -1565,36 +1630,75 @@ export function createUltrasonicHCSR04() {
     rings.push({ mesh: ring, mat: rMat, offset: i / 3 });
   }
 
-  // 드래그 가능한 3D 테라코타 장애물 블록
+  // 드래그 가능한 3D 타겟 상자 (크래프트/테라코타 박스 + 반사판 타겟 마크)
   const obstacleGroup = new THREE.Group();
   obstacleGroup.position.set(0, 0, 4.0);
 
-  const obsMat = celMat(0xd9614b, { roughness: 0.52 });
-  const obsBase = addInkEdges(new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.75, 1.25), obsMat));
-  obsBase.position.y = 0.52;
-  obsBase.castShadow = true;
-  obsBase.receiveShadow = true;
-  obstacleGroup.add(obsBase);
+  const boxW = 1.9;
+  const boxH = 1.6;
+  const boxD = 1.45;
 
-  const obsTop = addInkEdges(new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.46, 0.95), celMat(0xe57a65, { roughness: 0.5 })));
-  obsTop.position.set(0, 1.12, 0.04);
-  obsTop.castShadow = true;
-  obstacleGroup.add(obsTop);
-
-  const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.16, 16);
-  const wheelMat = celMat(0x232936);
-  [
-    [-0.72, 0.24, -0.62],
-    [0.72, 0.24, -0.62],
-    [-0.72, 0.24, 0.62],
-    [0.72, 0.24, 0.62],
-  ].forEach(([x, y, z]) => {
-    const w = addInkShell(new THREE.Mesh(wheelGeo, wheelMat), 1.1);
-    w.rotation.x = Math.PI / 2;
-    w.position.set(x, y, z);
-    w.castShadow = true;
-    obstacleGroup.add(w);
+  const boxTopTex = makeCanvasTexture(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = "#d8a06a";
+    ctx.fillRect(0, 0, w, h);
+    // 상자 덮개 중앙 접합선 + 테이프
+    ctx.fillStyle = "#e6c39a";
+    ctx.fillRect(0, h / 2 - 44, w, 88);
+    ctx.strokeStyle = "#8a5a32";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(27,38,59,0.22)";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
   });
+
+  const boxTargetTex = makeCanvasTexture(512, 430, (ctx, w, h) => {
+    ctx.fillStyle = "#cb8e58";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#8a5a32";
+    ctx.lineWidth = 8;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+
+    // 초음파 반사 타겟 십자 마크
+    ctx.strokeStyle = "#1b263b";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, 118, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "#0f8b8d";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, 64, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 148, h / 2);
+    ctx.lineTo(w / 2 + 148, h / 2);
+    ctx.moveTo(w / 2, h / 2 - 148);
+    ctx.lineTo(w / 2, h / 2 + 148);
+    ctx.stroke();
+  });
+
+  const boxSideMat = celMat(0xc88b55, { roughness: 0.62 });
+  const boxTopMat = celMat(0xffffff, { map: boxTopTex, roughness: 0.6 });
+  const boxTargetMat = celMat(0xffffff, { map: boxTargetTex, roughness: 0.58 });
+
+  const boxMesh = addInkEdges(
+    new THREE.Mesh(new THREE.BoxGeometry(boxW, boxH, boxD), [
+      boxSideMat,
+      boxSideMat,
+      boxTopMat,
+      boxSideMat,
+      boxSideMat,
+      boxTargetMat, // -Z 면이 초음파 센서를 정면으로 바라봄
+    ])
+  );
+  boxMesh.position.y = boxH / 2;
+  boxMesh.castShadow = true;
+  boxMesh.receiveShadow = true;
+  obstacleGroup.add(boxMesh);
 
   const ringHalo = new THREE.Mesh(
     new THREE.RingGeometry(1.22, 1.32, 32),
@@ -1607,7 +1711,7 @@ export function createUltrasonicHCSR04() {
   group.add(obstacleGroup);
 
   tagInteractive(group, "sonar", "HC-SR04 초음파 거리 센서 (Vcc · Trig · Echo · Gnd)");
-  tagInteractive(obstacleGroup, "obstacle", "장애물 (마우스로 앞뒤 드래그!)");
+  tagInteractive(obstacleGroup, "obstacle", "장애물 상자 (마우스로 앞뒤 드래그!)");
 
   // 4개 개별 DuPont 커넥터 (-Z 뒤쪽 연결)
   const connLabels = [
@@ -1654,7 +1758,7 @@ export function createUltrasonicHCSR04() {
     obstacleGroup.position.z = obsZ;
 
     const posAttr = measureLine.geometry.attributes.position;
-    posAttr.setXYZ(1, 0, 0.06, obsZ - 0.62);
+    posAttr.setXYZ(1, 0, 0.06, obsZ - 0.74);
     posAttr.needsUpdate = true;
     measureLine.computeLineDistances();
 
@@ -1682,8 +1786,8 @@ export function createUltrasonicHCSR04() {
     localZToCm,
     update,
     calloutAnchor: new THREE.Vector3(0, 2.42, 0.4),
-    getObstacleAnchor: () => new THREE.Vector3(0, 1.4, obstacleGroup.position.z),
-    getMidMeasureAnchor: () => new THREE.Vector3(0, 0.25, (1.2 + obstacleGroup.position.z - 0.6) * 0.5),
+    getObstacleAnchor: () => new THREE.Vector3(0, 1.72, obstacleGroup.position.z),
+    getMidMeasureAnchor: () => new THREE.Vector3(0, 0.25, (1.2 + obstacleGroup.position.z - 0.74) * 0.5),
     pinOffsets: {
       vcc: new THREE.Vector3(pinXs[0], pinY, wireZ),
       trig: new THREE.Vector3(pinXs[1], pinY, wireZ),

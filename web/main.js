@@ -496,9 +496,9 @@ const calloutSpecs = [
   },
   {
     id: "obstacle",
-    icon: "CAR",
-    title: "OBSTACLE",
-    desc: "앞뒤로 드래그해서 거리 변경",
+    icon: "BOX",
+    title: "TARGET BOX",
+    desc: "상자를 앞뒤로 드래그해서 거리 변경",
     offsetX: 116,
     offsetY: 114,
     getAnchor: () => toWorld(sonar.group, sonar.getObstacleAnchor()),
@@ -508,7 +508,7 @@ const calloutSpecs = [
     id: "servo",
     icon: "9g",
     title: "SG90 SERVO",
-    desc: "클릭해서 0°/90°/180° 회전",
+    desc: "날개를 드래그해 0°~180° 회전",
     offsetX: -88,
     offsetY: -62,
     getAnchor: () => toWorld(servo.group, servo.calloutAnchor),
@@ -1423,16 +1423,20 @@ ui.btnClearLog.onclick = () => {
 };
 
 // =========================================================
-// 7. 3D Raycasting + 3D 장애물 직접 드래그
+// 7. 3D Raycasting + 3D 장애물 상자 · 서보 날개 직접 드래그
 // =========================================================
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.5);
+const servoDragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -2.68);
 const dragHitPoint = new THREE.Vector3();
 const interactiveRoots = [wiresGroup, esp32.group, rgbLed.group, servo.group, sonar.group];
 
 let pointerDownPos = null;
 let draggingObstacle = false;
+let draggingServoHorn = false;
+let servoLastRawAngle = 0;
+let servoAccumAngle = 90;
 let dragSendTimer = null;
 
 function setPointerFromEvent(ev) {
@@ -1451,6 +1455,20 @@ function getHit(ev) {
 renderer.domElement.addEventListener("pointerdown", (ev) => {
   pointerDownPos = { x: ev.clientX, y: ev.clientY };
   const hit = getHit(ev);
+  if (hit && hit.object.userData.interactive === "servo_horn") {
+    draggingServoHorn = true;
+    controls.enabled = false;
+    stopSweep();
+    servo.setHornHover(true);
+    const pivotW = servo.getHornPivotWorldPos();
+    servoDragPlane.set(new THREE.Vector3(0, 1, 0), -pivotW.y);
+    if (raycaster.ray.intersectPlane(servoDragPlane, dragHitPoint)) {
+      servoLastRawAngle = servo.worldPointToAngle(dragHitPoint);
+    }
+    servoAccumAngle = appState.servo;
+    renderer.domElement.style.cursor = "grabbing";
+    return;
+  }
   if (hit && hit.object.userData.interactive === "obstacle" && appState.mode === "mock") {
     draggingObstacle = true;
     controls.enabled = false;
@@ -1460,6 +1478,31 @@ renderer.domElement.addEventListener("pointerdown", (ev) => {
 });
 
 renderer.domElement.addEventListener("pointermove", (ev) => {
+  if (draggingServoHorn) {
+    setPointerFromEvent(ev);
+    raycaster.setFromCamera(pointer, camera);
+    if (raycaster.ray.intersectPlane(servoDragPlane, dragHitPoint)) {
+      const rawAngle = servo.worldPointToAngle(dragHitPoint);
+      let delta = rawAngle - servoLastRawAngle;
+      while (delta > 180) delta -= 360;
+      while (delta < -180) delta += 360;
+      servoLastRawAngle = rawAngle;
+      servoAccumAngle = THREE.MathUtils.clamp(servoAccumAngle + delta, 0, 180);
+
+      const deg = Math.round(servoAccumAngle);
+      servo.setAngleImmediate(deg);
+      applyState({ servo: deg, auto: false });
+      sendCommandThrottled({ servo: deg });
+
+      const pulseMs = 0.5 + (deg / 180) * 1.9;
+      tooltip.textContent = `SG90 날개 각도: ${deg}° (${pulseMs.toFixed(2)} ms)`;
+      tooltip.style.left = `${ev.clientX + 14}px`;
+      tooltip.style.top = `${ev.clientY + 14}px`;
+      tooltip.classList.remove("hidden");
+    }
+    return;
+  }
+
   if (draggingObstacle) {
     setPointerFromEvent(ev);
     raycaster.setFromCamera(pointer, camera);
@@ -1486,12 +1529,16 @@ renderer.domElement.addEventListener("pointermove", (ev) => {
       hoveredWireKey = wireKey;
       applyWireHighlightState();
     }
-    renderer.domElement.style.cursor = hit.object.userData.interactive === "obstacle" ? "ew-resize" : "pointer";
+    const kind = hit.object.userData.interactive;
+    servo.setHornHover(kind === "servo_horn");
+    renderer.domElement.style.cursor =
+      kind === "obstacle" ? "ew-resize" : kind === "servo_horn" ? "grab" : "pointer";
     tooltip.textContent = hit.object.userData.label;
     tooltip.style.left = `${ev.clientX + 14}px`;
     tooltip.style.top = `${ev.clientY + 14}px`;
     tooltip.classList.remove("hidden");
   } else {
+    servo.setHornHover(false);
     if (hoveredWireKey !== null) {
       hoveredWireKey = null;
       applyWireHighlightState();
@@ -1502,6 +1549,15 @@ renderer.domElement.addEventListener("pointermove", (ev) => {
 });
 
 window.addEventListener("pointerup", (ev) => {
+  if (draggingServoHorn) {
+    draggingServoHorn = false;
+    controls.enabled = true;
+    servo.setHornHover(false);
+    renderer.domElement.style.cursor = "grab";
+    tooltip.classList.add("hidden");
+    sendWS({ t: "cmd", servo: Math.round(appState.servo) });
+    return;
+  }
   if (draggingObstacle) {
     draggingObstacle = false;
     controls.enabled = true;
