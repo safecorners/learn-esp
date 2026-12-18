@@ -260,18 +260,30 @@ html, body {
   box-shadow: var(--shadow-sm);
 }
 
-.rail-tag {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  color: var(--muted);
-  padding: 8px 4px;
+.rail-github {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
   border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  transition: all 0.14s ease;
+}
+
+.rail-github svg {
+  width: 19px;
+  height: 19px;
+}
+
+.rail-github:hover {
+  background: var(--ink);
+  color: #ffffff;
+  border-color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
 }
 
 /* Left Popover Drawers */
